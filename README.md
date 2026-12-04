@@ -27,6 +27,7 @@
 | `delete_note` MCP 工具 | **二开** | 删除笔记到 vault 内部回收站(`.brain/trash/<时间戳>/…`),可由 owner 恢复;返回回收站路径;缺笔记报 `NOT_FOUND` |
 | `move_note` MCP 工具 | **二开** | 移动/重命名笔记,并全形补丁指向它的 wikilink(`[[note]]`、`[[note\|alias]]`、`![[]]` 嵌入、`.md` 后缀、路径限定);目标已存在报 `EXISTS` 不覆盖 |
 | `renameNote` 缺源判错修复 | **修复** | 上游移动不存在的笔记时裸抛 `ENOENT`;现在锁内先验源存在性,报 `NOT_FOUND`(HTTP `/api/rename` 面同受益) |
+| `mkdir_folder` / `delete_folder` / `list_trash` / `restore_from_trash` MCP 工具 | **二开** | 目录级操作全 MCP 化:建目录(幂等)/删目录树(入回收站,owner 可恢复)/回收站分页清单/恢复到原路径——与 delete/move 同型,薄包装核函数 + 子树权限预检 |
 | Docker 部署面 | **二开** | 仓内 `deploy/` 自带 Dockerfile(源码多阶段构建)+ 生产/开发两套 compose;开发形带热加载(compose watch + bun --watch) |
 
 以上修改保持与上游同风格(薄包装核函数、folder-perms 双路径检查、MCP annotations 声明),**可向上游 PR**。
@@ -61,13 +62,13 @@ curl -fsSL https://raw.githubusercontent.com/mi4uu/brain.md/main/install.sh | ba
 **brain.md** 是本地优先的 Markdown 知识库:你的笔记就是一个纯 `.md` 文件夹,同时内建
 
 - **实时编辑器 + 预览**(CodeMirror 6,Obsidian 兼容语法:wikilink、嵌入、callout、数学、mermaid、任务列表、frontmatter)
-- **MCP server**(streamable HTTP,同端口 22 个工具 + 2 个资源)——Claude Code / Claude Desktop / Cursor 等 agent 可读、搜、查、写你的笔记
+- **MCP server**(streamable HTTP,同端口 26 个工具 + 2 个资源)——Claude Code / Claude Desktop / Cursor 等 agent 可读、搜、查、写你的笔记
 - **语义检索(RAG)**:内置纯 JS 向量存储,默认 `bge-small-en-v1.5` 本地 WASM ONNX,可选 Ollama / LM Studio / OpenAI
 - **按文件夹的 agent 权限**:`{read, write}` 逐夹设置,`Journal/Private/` 可以对 agent 隐身
 - **git 自动提交审计**:每次保存都落 git,归因到人或 agent
 - **零厂商锁定**:vault 就是文件夹,VSCode / Obsidian / `cat` 都能直接打开
 
-## MCP 工具面(22 工具)
+## MCP 工具面(26 工具)
 
 读面:`read_note` `list_notes` `search_notes` `query_notes`(Base 查询)`get_backlinks` `graph_view` `list_tags` `get_tasks` `find_related` `find_similar_tasks` `semantic_outline` `context_for_query` `find_orphans` `weekly_digest` `compare_notes` `current_datetime`
 
@@ -80,6 +81,10 @@ curl -fsSL https://raw.githubusercontent.com/mi4uu/brain.md/main/install.sh | ba
 | `update_properties` | destructive, idempotent | 改 frontmatter(`set`/`unset`) |
 | `delete_note` **本 fork** | destructive | 删除入回收站,返回 `trashed` 路径 |
 | `move_note` **本 fork** | destructive | 移动/改名 + wikilink 全形补丁,返回补丁清单 |
+| `mkdir_folder` **本 fork** | — | 建目录(幂等;write_note 通常已够) |
+| `delete_folder` **本 fork** | destructive | 删目录树入回收站(owner 可恢复) |
+| `list_trash` **本 fork** | 只读 | 回收站清单(分页) |
+| `restore_from_trash` **本 fork** | — | 从回收站恢复到原路径 |
 
 所有工具带 MCP annotations(读写/破坏性/幂等提示),宿主可据此设免确认面;实际访问由 token scope + folder perms 强制。
 
