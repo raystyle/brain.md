@@ -9,8 +9,11 @@ COPY server/package.json server/
 COPY web/package.json web/
 RUN bun install --frozen-lockfile
 COPY . .
-RUN bun --cwd web run build && bun scripts/gen-web-assets.ts
-RUN bun build --compile --outfile=brainmd server/src/index.ts
+# release.yml 形:web build 须在 web/ 内跑(scripts 引用 ../scripts 相对路径),
+# web/node_modules 由 install 已铺;vite 二进制经 bunx 找得到
+RUN cd web && bun run build
+RUN bun scripts/gen-web-assets.ts
+RUN bun build --compile --minify --sourcemap=none --outfile=brainmd server/src/index.ts
 
 FROM debian:bookworm-slim
 RUN apt-get update \

@@ -46,7 +46,7 @@ bun run typecheck    # server + web
 
 # 生产运行
 bun run start        # 或编译单二进制:
-bun --cwd web run build && bun scripts/gen-web-assets.ts
+cd web && bun run build && cd .. && bun scripts/gen-web-assets.ts
 bun build --compile --outfile=brainmd server/src/index.ts
 ```
 
