@@ -1,0 +1,31 @@
+# 开发形:热加载
+#   docker compose -f deploy/compose.dev.yml up -d
+#   docker compose -f deploy/compose.dev.yml watch   # 源码改动 sync 进容器
+# 容器内跑 bun run dev(server --watch 即热重载);web 走 dev server 热更新
+# 依赖变更(bun.lock/package.json)用 --flag 重建:watch 面板提示时选 rebuild
+services:
+  brain-dev:
+    image: oven/bun:1
+    working_dir: /src
+    command: sh -c "bun install --frozen-lockfile && bun run dev"
+    ports:
+      - "3000:3000"
+    environment:
+      - ALLOWED_HOSTS=localhost,127.0.0.1
+      - VAULT_DIR=/data/vault
+    volumes:
+      - ..:/src
+      - ./vault:/data/vault
+    develop:
+      watch:
+        - action: sync
+          path: ..
+          target: /src
+          ignore:
+            - node_modules/
+            - web/dist/
+            - deploy/vault/
+        - action: rebuild
+          path: ../package.json
+        - action: rebuild
+          path: ../bun.lock

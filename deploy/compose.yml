@@ -1,0 +1,16 @@
+# 生产形:源码构建,单二进制容器,vault 挂载本目录 ./vault
+# 部署位参照 herdr-ccoe ccoe_cli/infra/brain/lan-linux2/compose.yml(镜像名对齐 ccoe-brain)
+services:
+  brain:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: ccoe-brain:dev
+    container_name: brain
+    ports:
+      - "3000:3000"
+    environment:
+      - ALLOWED_HOSTS=lan-linux2,brain.lan
+    volumes:
+      - ./vault:/var/opt/brain
+    restart: unless-stopped

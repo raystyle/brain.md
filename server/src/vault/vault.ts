@@ -335,6 +335,12 @@ export class Vault {
       if (toStat?.isFile()) {
         throw new VaultError(`target exists: ${to}`, "EXISTS");
       }
+      // Same for the source: a missing source surfaces as NOT_FOUND rather
+      // than the raw ENOENT rename() would throw.
+      const fromStat = await safeStat(fromAbs);
+      if (!fromStat?.isFile()) {
+        throw new VaultError(`note not found: ${from}`, "NOT_FOUND");
+      }
       await mkdir(dirname(toAbs), { recursive: true });
       await rename(fromAbs, toAbs);
       await this.notify("rename", toPath, fromPath);

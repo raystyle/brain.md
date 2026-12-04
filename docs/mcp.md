@@ -35,6 +35,8 @@ or a login provider is configured, every request needs a bearer token
 | `write_note`          | no        | write       | Create or overwrite a note (`base_revision`, `create_only`)        |
 | `append_note`         | no        | write       | Append a paragraph; returns only path and mtime (`base_revision`)  |
 | `update_properties`   | no        | write       | Set or remove frontmatter keys without rewriting the note (`set`, `unset`, `base_revision`) |
+| `delete_note`         | no        | write       | Delete a note to the vault trash (owner-recoverable); returns `trashed` path                        |
+| `move_note`           | no        | write       | Move/rename a note and rewrite inbound wikilinks; `EXISTS` never overwrites (`from`, `to`)         |
 
 "Folder perm: read" means results from folders the caller can't read are
 left out, or the call is refused for a single note.
@@ -54,6 +56,12 @@ prompt:
   `idempotentHint: false`.
 - `update_properties`: `readOnlyHint: false`, `destructiveHint: true`,
   `idempotentHint: true` (an unchanged note is not rewritten).
+- `delete_note`: `readOnlyHint: false`, `destructiveHint: true`,
+  `idempotentHint: false` (the trash path changes per call; recovering is
+  a separate operation).
+- `move_note`: `readOnlyHint: false`, `destructiveHint: true`,
+  `idempotentHint: false` (content survives, but inbound wikilinks are
+  rewritten).
 
 Annotations are hints for the host. Access is enforced by brain.md: the
 caller's scope (owner, API key, OAuth grant) plus per-folder permissions.

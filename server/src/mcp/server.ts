@@ -35,6 +35,7 @@ import { loadMcpInstructions } from "./instructions";
 import { readFrontmatter } from "@brainmd/shared/frontmatter";
 import { updateProperties } from "../properties/update";
 import { buildGraph, graphSummary, neighbourhood } from "../index/graph";
+import { renameAndPatch } from "../index/rename";
 import {
   MODEL_ONLY_META,
   GRAPH_VIEW_MAX_NODES,
@@ -86,6 +87,15 @@ const WRITE_NOTE_ANNOTATIONS = {
 const APPEND_NOTE_ANNOTATIONS = {
   readOnlyHint: false,
   destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: false,
+} as const;
+// A move never destroys content (the note lands at `to`, and a same-path
+// repeat fails on the missing source), but it rewrites wikilinks in other
+// notes, which hosts should still gate behind a write prompt.
+const MOVE_NOTE_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: true,
   idempotentHint: false,
   openWorldHint: false,
 } as const;
@@ -200,6 +210,19 @@ async function mayRead(
   if (!principalCanRead(principal)) return false;
   if (bypassesFolderPermsForMcp(principal)) return true;
   return resolveFolderPerms(path, map).read;
+}
+
+// Write predicate handed to renameAndPatch's dry run: true if this
+// principal may write `path` (used to refuse renames that would patch
+// backlinks in notes it cannot write, rather than skip them silently).
+async function mayWriteAll(
+  vault: Vault,
+  principal: Principal,
+): Promise<(path: string) => boolean> {
+  if (!principalCanWrite(principal)) return () => false;
+  if (bypassesFolderPermsForMcp(principal)) return () => true;
+  const map = await readPerms(vault);
+  return (path: string) => resolveFolderPerms(path, map).write;
 }
 
 function logCall(name: string, args: unknown, ok: boolean): void {
@@ -756,6 +779,67 @@ function registerHandlers(
         };
       } catch (err) {
         return toolError("append_note", { path, bytes: content.length }, err);
+      }
+    },
+  );
+
+  server.registerTool(
+    "delete_note",
+    {
+      annotations: WRITE_NOTE_ANNOTATIONS,
+      description:
+        "Delete a note by moving it to the vault's internal trash (.brain/trash/<timestamp>/…), so it stays " +
+        "recoverable by the owner. Returns the trash path in `trashed`. Deleting a missing note is code " +
+        "NOT_FOUND; the trash itself is not a valid target.",
+      ...MODEL_ONLY_META,
+      inputSchema: {
+        path: z.string().min(1),
+      },
+    },
+    async ({ path }) => {
+      try {
+        await checkWrite(vault, principal, path);
+        const trashed = await vault.deleteNote(path);
+        logCall("delete_note", { path }, true);
+        return {
+          content: [{ type: "text", text: JSON.stringify({ ok: true, path, trashed }) }],
+        };
+      } catch (err) {
+        return toolError("delete_note", { path }, err);
+      }
+    },
+  );
+
+  server.registerTool(
+    "move_note",
+    {
+      annotations: MOVE_NOTE_ANNOTATIONS,
+      description:
+        "Move or rename a note, then rewrite the wikilinks that pointed at it ([[note]], [[note|alias]], " +
+        "![[]] embeds, .md-suffixed and path-qualified targets). Target folders are created as needed. " +
+        "Fails with EXISTS if the target note already exists (nothing is overwritten); NOT_FOUND if the " +
+        "source does not exist. Returns the files whose links were patched and the replacement count.",
+      ...MODEL_ONLY_META,
+      inputSchema: {
+        from: z.string().min(1),
+        to: z.string().min(1),
+      },
+    },
+    async ({ from, to }) => {
+      try {
+        await checkWrite(vault, principal, from);
+        await checkWrite(vault, principal, to);
+        // The pre-move dry run refuses a rename whose backlink patching
+        // would touch notes this principal cannot write, instead of silently
+        // leaving broken links behind.
+        const canWrite = await mayWriteAll(vault, principal);
+        const result = await renameAndPatch(vault, index, from, to, canWrite);
+        logCall("move_note", { from, to }, true);
+        return {
+          content: [{ type: "text", text: JSON.stringify({ ok: true, from, to, ...result }) }],
+        };
+      } catch (err) {
+        return toolError("move_note", { from, to }, err);
       }
     },
   );
