@@ -37,6 +37,10 @@ or a login provider is configured, every request needs a bearer token
 | `update_properties`   | no        | write       | Set or remove frontmatter keys without rewriting the note (`set`, `unset`, `base_revision`) |
 | `delete_note`         | no        | write       | Delete a note to the vault trash (owner-recoverable); returns `trashed` path                        |
 | `move_note`           | no        | write       | Move/rename a note and rewrite inbound wikilinks; `EXISTS` never overwrites (`from`, `to`)         |
+| `mkdir_folder`        | no        | write       | Create a folder (parents included); idempotent; usually write_note suffices                        |
+| `delete_folder`       | no        | write       | Delete a folder and everything under it, to the trash (owner-recoverable)                          |
+| `list_trash`          | yes       | read        | Trashed notes and folders, newest first, 50 per page                                                |
+| `restore_from_trash`  | no        | write       | Restore a trashed note/folder to its original path (from list_trash)                               |
 
 "Folder perm: read" means results from folders the caller can't read are
 left out, or the call is refused for a single note.
@@ -62,6 +66,10 @@ prompt:
 - `move_note`: `readOnlyHint: false`, `destructiveHint: true`,
   `idempotentHint: false` (content survives, but inbound wikilinks are
   rewritten).
+- `delete_folder`: `readOnlyHint: false`, `destructiveHint: true`,
+  `idempotentHint: false`.
+- `mkdir_folder` / `restore_from_trash`: `readOnlyHint: false`,
+  `destructiveHint: false` (they add or bring back, destroy nothing).
 
 Annotations are hints for the host. Access is enforced by brain.md: the
 caller's scope (owner, API key, OAuth grant) plus per-folder permissions.

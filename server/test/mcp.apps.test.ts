@@ -97,7 +97,7 @@ describe("MCP tool annotations", () => {
     expect(tools.length).toBeGreaterThan(0);
     for (const t of tools) {
       expect(t.annotations).toBeDefined();
-      const writes = ["write_note", "append_note", "update_properties", "delete_note", "move_note"].includes(t.name);
+      const writes = ["write_note", "append_note", "update_properties", "delete_note", "move_note", "mkdir_folder", "delete_folder", "restore_from_trash"].includes(t.name);
       expect(t.annotations?.readOnlyHint).toBe(!writes);
     }
     const byName = Object.fromEntries(tools.map((t) => [t.name, t.annotations]));
@@ -106,6 +106,10 @@ describe("MCP tool annotations", () => {
     expect(byName.update_properties).toMatchObject({ destructiveHint: true, idempotentHint: true });
     expect(byName.delete_note).toMatchObject({ destructiveHint: true, idempotentHint: false });
     expect(byName.move_note).toMatchObject({ destructiveHint: true, idempotentHint: false });
+    expect(byName.delete_folder).toMatchObject({ destructiveHint: true, idempotentHint: false });
+    expect(byName.mkdir_folder).toMatchObject({ destructiveHint: false });
+    expect(byName.list_trash).toMatchObject({ readOnlyHint: true });
+    expect(byName.restore_from_trash).toMatchObject({ destructiveHint: false });
   });
 });
 

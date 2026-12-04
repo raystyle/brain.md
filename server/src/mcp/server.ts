@@ -225,6 +225,37 @@ async function mayWriteAll(
   return (path: string) => resolveFolderPerms(path, map).write;
 }
 
+// A trashed item's permission belongs to the folder it came from, not to
+// .brain/trash itself (delete is a write; so is restoring).
+function originalPathOfTrash(trashPath: string): string | null {
+  const norm = trashPath.replace(/\\/g, "/");
+  if (!norm.startsWith(".brain/trash/")) return null;
+  const tail = norm.slice(".brain/trash/".length);
+  const slash = tail.indexOf("/");
+  return slash < 0 ? null : tail.slice(slash + 1);
+}
+
+// Folder delete mirrors the HTTP route's subtree rule: an agent
+// credential restricted from writing some note under the folder must not
+// be able to destroy it via the folder instead.
+async function checkWriteSubtree(vault: Vault, principal: Principal, rel: string): Promise<void> {
+  if (!principalCanWrite(principal)) scopeDenied("write");
+  if (bypassesFolderPermsForMcp(principal)) return;
+  const map = await readPerms(vault);
+  const norm = rel.replace(/\\/g, "/").replace(/\/+$/, "");
+  const canWriteUnder = (p: string) => resolveFolderPerms(p, map).write;
+  if (!canWriteUnder(`${norm}/.probe`)) denied("write", norm);
+  const { notes, folders } = await vault.listTree();
+  const prefix = `${norm}/`;
+  const inSubtree = (p: string) => p === norm || p.startsWith(prefix);
+  for (const n of notes.filter(inSubtree)) {
+    if (!canWriteUnder(n)) denied("write", n);
+  }
+  for (const f of folders.filter(inSubtree)) {
+    if (!canWriteUnder(`${f}/.probe`)) denied("write", f);
+  }
+}
+
 function logCall(name: string, args: unknown, ok: boolean): void {
   // V46: audit log to stderr (servers usually capture stderr)
   const argSummary = JSON.stringify(args).slice(0, 200);
@@ -840,6 +871,124 @@ function registerHandlers(
         };
       } catch (err) {
         return toolError("move_note", { from, to }, err);
+      }
+    },
+  );
+
+  server.registerTool(
+    "mkdir_folder",
+    {
+      annotations: APPEND_NOTE_ANNOTATIONS,
+      description:
+        "Create a folder (parents included). Usually unnecessary: write_note creates folders as needed. " +
+        "Idempotent on an existing folder.",
+      ...MODEL_ONLY_META,
+      inputSchema: {
+        path: z.string().min(1),
+      },
+    },
+    async ({ path }) => {
+      try {
+        // checkWrite expects a note-shaped path; a folder is checked via a
+        // synthetic child, same trick the folder API route uses.
+        await checkWrite(vault, principal, `${path}/.probe`);
+        await vault.mkdirFolder(path);
+        logCall("mkdir_folder", { path }, true);
+        return {
+          content: [{ type: "text", text: JSON.stringify({ ok: true, path }) }],
+        };
+      } catch (err) {
+        return toolError("mkdir_folder", { path }, err);
+      }
+    },
+  );
+
+  server.registerTool(
+    "delete_folder",
+    {
+      annotations: WRITE_NOTE_ANNOTATIONS,
+      description:
+        "Delete a folder and everything under it by moving it to the vault's internal trash " +
+        "(.brain/trash/<timestamp>/…), so it stays recoverable by the owner. Returns the trash path in " +
+        "`trashed`. Deleting a missing folder is code NOT_FOUND; the vault root and .brain are refused.",
+      ...MODEL_ONLY_META,
+      inputSchema: {
+        path: z.string().min(1),
+      },
+    },
+    async ({ path }) => {
+      try {
+        await checkWriteSubtree(vault, principal, path);
+        const trashed = await vault.deleteFolder(path);
+        logCall("delete_folder", { path }, true);
+        return {
+          content: [{ type: "text", text: JSON.stringify({ ok: true, path, trashed }) }],
+        };
+      } catch (err) {
+        return toolError("delete_folder", { path }, err);
+      }
+    },
+  );
+
+  server.registerTool(
+    "list_trash",
+    {
+      annotations: READ_ONLY_LOCAL,
+      description:
+        "List the vault's trash (.brain/trash/<timestamp>/…): deleted notes and folders, newest first, " +
+        "50 per page. Each entry has `path` (its trash location) and `is_dir`. Combine with " +
+        "restore_from_trash to recover.",
+      ...MODEL_ONLY_META,
+      inputSchema: {
+        ...pageArgs(50, 200),
+      },
+    },
+    async ({ limit, offset }) => {
+      try {
+        const allowed = await readFilter();
+        const meta = await readPerms(vault);
+        // A trashed item's visibility follows the folder it came from, not
+        // .brain/trash itself (trash must not be a way around read perms).
+        const entries = (await vault.listTrash())
+          .filter((e) => {
+            const original = originalPathOfTrash(e.path);
+            return original ? mayRead(principal, original, meta) : true;
+          })
+          .filter((e) => allowed(e.path));
+        const p = paginate(entries, limit, offset, 50);
+        logCall("list_trash", { limit, offset }, true);
+        // body = bare array, matching get_tasks' pageContent convention
+        return pageContent("list_trash", p.items, p, "trash entries");
+      } catch (err) {
+        return toolError("list_trash", { limit, offset }, err);
+      }
+    },
+  );
+
+  server.registerTool(
+    "restore_from_trash",
+    {
+      annotations: APPEND_NOTE_ANNOTATIONS,
+      description:
+        "Restore a deleted note or folder from the trash to its original path (from list_trash). " +
+        "Refuses with EXISTS if something now lives at that path; the restore itself is a write on " +
+        "the folder it came from, not on .brain/trash.",
+      ...MODEL_ONLY_META,
+      inputSchema: {
+        trash_path: z.string().min(1),
+      },
+    },
+    async ({ trash_path }) => {
+      try {
+        const original = originalPathOfTrash(trash_path);
+        if (original) await checkWrite(vault, principal, original);
+        const restored = await vault.restoreFromTrash(trash_path);
+        logCall("restore_from_trash", { trash_path }, true);
+        return {
+          content: [{ type: "text", text: JSON.stringify({ ok: true, path: restored }) }],
+        };
+      } catch (err) {
+        return toolError("restore_from_trash", { trash_path }, err);
       }
     },
   );
