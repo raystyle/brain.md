@@ -30,7 +30,7 @@
 | `mkdir_folder` / `delete_folder` / `list_trash` / `restore_from_trash` MCP 工具 | **二开** | 目录级操作全 MCP 化:建目录(幂等)/删目录树(入回收站,owner 可恢复)/回收站分页清单/恢复到原路径——与 delete/move 同型,薄包装核函数 + 子树权限预检 |
 | Docker 部署面 | **二开** | 仓内 `deploy/` 自带 Dockerfile(源码多阶段构建)+ 生产/开发两套 compose;开发形带热加载(compose watch + bun --watch) |
 
-以上修改保持与上游同风格(薄包装核函数、folder-perms 双路径检查、MCP annotations 声明),**可向上游 PR**。
+以上修改保持与上游同风格(薄包装核函数、folder-perms 双路径检查、MCP annotations 声明)。**本 fork 独立维护,不向上游发 PR**(用户裁定 2026-12-04)——修改只活在 fork 面,上游演进照常跟随合并。
 
 ## 快速开始
 
@@ -107,7 +107,7 @@ docker compose -f deploy/compose.dev.yml watch
 ## 与上游同步(fork 维护策略)
 
 - **上游**:[mi4uu/brain.md](https://github.com/mi4uu/brain.md) · **本 fork main 永远跟随 upstream/main**(不直接提交)
-- **修改**:一律走 feature 分支(如 `feat/mcp-delete-move`)→ fork main 合并;commit 保持小而聚焦、与上游风格一致,**能上游的改动同时向上游 PR**
+- **修改**:一律走 feature 分支 → fork main 合并;commit 保持小而聚焦、与上游风格一致(不向上游发 PR,自持维护)
 - **同步**:`git fetch upstream && git merge upstream/main`(merge 而非 rebase,保历史可审计)
 - **冲突面控制**:本 fork 只改必要处;README.md(中文)是 fork 自述,上游 README 保存在 README.en.md,不随上游 README 合并冲突
 - **版本**:fork 发布 tag 形如 `v0.9.0-ray.1`(上游版本 + fork 序号)
